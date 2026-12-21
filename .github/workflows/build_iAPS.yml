@@ -1,80 +1,20 @@
 name: 4. Build iAPS
-run-name: Build iAPS (${{ github.ref_name }})
+run-name: iAPS TestFlight - upstream feature/boost 0345a00
 on:
-  workflow_dispatch:
-  
-  # this will trigger this workflow for any push to any branch that this workflow is
-  # active on, *but*, the auto_build_check job will check to see if this branch is
-  # enabled *for* being auto built, and short circuit the process if so.
-  #
-  # if AUTO_BUILD_BRANCHES is not set, or the current branch is not listed, this
-  # workflow is triggered, but doesn't actually do anything.
-  #
   push:
-  
-env:  
-  UPSTREAM_REPO: Artificial-Pancreas/iAPS
-  UPSTREAM_BRANCH: ${{ github.ref_name }} # branch on upstream repository to sync from (replace with specific branch name if needed)
-  TARGET_BRANCH: ${{ github.ref_name }} # target branch on fork to be kept in sync, and target branch on upstream to be kept alive (replace with specific branch name if needed)
-  ALIVE_BRANCH: alive
-
+    branches: ['ci/tf-boost-2189-0345a00']
+    paths: ['.github/workflows/build_iAPS.yml']
+permissions:
+  contents: read
 jobs:
-  auto_build_check:
-    name: Check Auto Build Status
-    runs-on: ubuntu-latest
-    outputs:
-      AUTO_BUILD_ENABLED: ${{ steps.auto-build-enabled.outputs.auto_build }}
-
-    steps:
-      - name: Is Auto Build Branch
-        id: auto-build-enabled
-        run: |
-          echo "auto_build=false" >> $GITHUB_OUTPUT
-          if [ ! -z "${{ vars.AUTO_BUILD_BRANCHES }}" ]; then
-            if echo ",${{ vars.AUTO_BUILD_BRANCHES }}," | grep -q ",${{ github.ref_name }},"; then
-              echo "auto_build=true" >> $GITHUB_OUTPUT
-            fi
-          fi
-
-      - name: Show Auto Build Status
-        run: |
-          echo "Auto Build Status: ${{ steps.auto-build-enabled.outputs.auto_build }}"
-    # Checks if Distribution certificate is present and valid, optionally nukes and
-    # creates new certs if the repository variable ENABLE_NUKE_CERTS == 'true'
-  check_certs: 
-    needs: auto_build_check
-    name: Check certificates
-    if: needs.auto_build_check.outputs.AUTO_BUILD_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/create_certs.yml
-    secrets: inherit
-  check_latest_from_upstream:
-    needs: [check_certs]
-    runs-on: ubuntu-latest
-    name: Check upstream
-    outputs: 
-      NEW_COMMITS: ${{ steps.sync.outputs.has_new_commits }}
-    
-    steps:
-    - name: Checkout target repo
-      if: |
-        needs.check_alive_and_permissions.outputs.WORKFLOW_PERMISSION == 'true' &&
-        (vars.SCHEDULED_BUILD != 'false' || vars.SCHEDULED_SYNC != 'false')
-      uses: actions/checkout@v5
-      with:
-        token: ${{ secrets.GH_PAT }}
-        ref: alive
-  
-  # Builds iAPS
   build:
-    name: Build
-    needs: [check_certs,check_latest_from_upstream]
+    if: github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/tf-boost-2189-0345a00' && github.event.before == 'faba795a484d682ec5b2bb12a982f11b9328ad4d'
+    timeout-minutes: 80
     # Xcode 27 is the default. Setting the repository variable USE_XCODE_26 to
     # true builds with Xcode 26 on the macOS 26 image instead: Xcode 27 cannot
     # target watchOS 8, so a watch app built with it no longer installs on an
     # Apple Watch Series 3.
     runs-on: ${{ (vars.USE_XCODE_26 == 'true' || vars.USE_XCODE_26 == '1' || vars.USE_XCODE_26 == 'yes') && 'macos-26' || 'xcode-27' }}
-    permissions:
-      contents: write
     steps:
       - name: Set special variables
         env:
@@ -144,51 +84,27 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout Repo for syncing
-        if: |
-          vars.SCHEDULED_SYNC == 'true'
+      - name: Checkout exact upstream PR 2189 with its submodules
         uses: actions/checkout@v5
         with:
-          token: ${{ secrets.GH_PAT }}
-          ref: ${{ env.TARGET_BRANCH }} 
-      
-      - name: Sync upstream changes
-        if: | # do not run the upstream sync action on the upstream repository
-          vars.SCHEDULED_SYNC == 'true' && github.repository_owner != 'Artificial-Pancreas'
-        id: sync
-        uses: aormsby/Fork-Sync-With-Upstream-action@v3.4
-        with:
-          target_sync_branch: ${{ env.TARGET_BRANCH }}
-          shallow_since: 6 months ago
-          target_repo_token: ${{ secrets.GH_PAT }}
-          upstream_sync_branch: ${{ env.UPSTREAM_BRANCH }}
-          upstream_sync_repo: ${{ env.UPSTREAM_REPO }}
-      
-      # Display a sample message based on the sync output var 'has_new_commits'
-      - name: New commits found
-        if: |
-          vars.SCHEDULED_SYNC == 'true' && steps.sync.outputs.has_new_commits == 'true'
-        run: echo "New commits were found to sync."
-    
-      - name: No new commits
-        if: |
-          vars.SCHEDULED_SYNC == 'true' && steps.sync.outputs.has_new_commits == 'false'
-        run: echo "There were no new commits."
-      
-      - name: Show value of 'has_new_commits'
-        if: |
-          vars.SCHEDULED_SYNC == 'true'
-        run: |
-          echo ${{ steps.sync.outputs.has_new_commits }}
-          echo "NEW_COMMITS=${{ steps.sync.outputs.has_new_commits }}" >> $GITHUB_OUTPUT
-
-      - name: Checkout Repo for building
-        uses: actions/checkout@v5
-        with:
-          token: ${{ secrets.GH_PAT }}
+          repository: Artificial-Pancreas/iAPS
+          ref: 0345a0006283d40831bd4ec7192c35ee56330c45
+          persist-credentials: false
           submodules: recursive
-          ref: ${{ env.TARGET_BRANCH }}
-
+      - name: Check source and label archive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "0345a0006283d40831bd4ec7192c35ee56330c45"
+          git switch -c feature/boost
+          git log -1 --format='%H %s'
+          test -f Packages/Oref/Package.swift
+          test -f Packages/Boost/Package.swift
+          git submodule status --recursive > "$RUNNER_TEMP/modules"
+          if grep -Eq '^[-+U]' "$RUNNER_TEMP/modules"; then exit 1; fi
+      - name: Test Swift Oref against bundled JavaScript
+        run: swift test --package-path Packages/Oref
+      - name: Test Boost package
+        run: swift test --package-path Packages/Boost
       # Ensure compatible Bundler version for Fastlane (fastlane requires bundler < 3)
       - name: Install Bundler 2.x
         run: |
@@ -211,6 +127,7 @@ jobs:
       - name: Fastlane Build & Archive
         run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane build_iAPS        
         env:
+          MATCH_READONLY: "true"
           TEAMID: ${{ secrets.TEAMID }}
           GH_PAT: ${{ secrets.GH_PAT }}
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
@@ -218,55 +135,6 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
       
-      # Upload this build's symbol tables to open-iaps.app so opt-in crash reports from
-      # it can be read with function names (TestFlight builds are stripped). One small
-      # gzip per binary (nm output of the dSYM, keyed by its UUID); no user data. The
-      # site only keeps tables for commits on upstream main/dev. Never fails the build.
-      # Set repository variable UPLOAD_SYMBOLS=false to skip.
-      - name: Upload build symbols to open-iaps.app
-        if: ${{ vars.UPLOAD_SYMBOLS != 'false' }}
-        continue-on-error: true
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
-        run: |
-          set -u
-          sha=$(git rev-parse --short=7 HEAD)
-          tmp=$(mktemp -d)
-          shopt -s nullglob # macOS /bin/bash is 3.2: no globstar, so find(1) below
-          for z in artifacts/*.dSYM.zip; do unzip -q -o "$z" -d "$tmp"; done
-          # Version and build number as the app reports them, read from the app's own
-          # dSYM (dsymutil copies the app's Info.plist values into it), so the labels
-          # match the binary. Picked by name: the archive also holds FreeAPSWatch.app.dSYM
-          # and find(1) lists in no defined order. Fallbacks: Config.xcconfig for the version, and the project
-          # file, where fastlane's increment_build_number wrote the TestFlight number.
-          # Never a made-up number: an unknown build number is sent empty.
-          app_plist=$(find "$tmp" -type d -name 'FreeAPS.app.dSYM' | head -1)/Contents/Info.plist
-          version="" BUILD_NUMBER=""
-          if [ -f "$app_plist" ]; then
-            version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_plist" 2>/dev/null) || version=""
-            BUILD_NUMBER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_plist" 2>/dev/null) || BUILD_NUMBER=""
-          fi
-          version=${version:-$(sed -n 's/^APP_VERSION *= *//p' Config.xcconfig | tr -d '[:space:]')}
-          BUILD_NUMBER=${BUILD_NUMBER:-$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9][0-9]*\);.*/\1/p' FreeAPS.xcodeproj/project.pbxproj | head -1)}
-          echo "symbols for version $version build ${BUILD_NUMBER:-unknown}"
-          n=0
-          while IFS= read -r path; do
-            bin=$(basename "$path")
-            uuid=$(dwarfdump --uuid "$path" | awk '/arm64/ {print $2; exit}')
-            [ -n "$uuid" ] || continue
-            nm -n --defined-only -arch arm64 "$path" | xcrun swift-demangle | gzip -6 > "$tmp/$bin.sym.gz"
-            code=$(curl -sS -o "$tmp/response.json" -w '%{http_code}' --max-time 120 -X POST \
-              https://submit.open-iaps.app/api/v1/upload/symbols \
-              -H "X-Binary-UUID: $uuid" -H "X-Binary-Name: $bin" \
-              -H "X-Branch: $BRANCH_NAME $sha" -H "X-App-Version: $version" -H "X-Build-Number: $BUILD_NUMBER" \
-              -H 'Content-Encoding: gzip' --data-binary @"$tmp/$bin.sym.gz" || echo "curl-failed")
-            echo "$bin $uuid -> $code"
-            # The server's reason for a rejection, so a 4xx in this log is diagnosable.
-            case "$code" in 2*) ;; *) cat "$tmp/response.json" 2>/dev/null; echo ;; esac
-            n=$((n + 1))
-          done < <(find "$tmp" -type f -path '*.dSYM/Contents/Resources/DWARF/*')
-          echo "uploaded $n symbol table(s) for $BRANCH_NAME $sha ($version)"
-
       # Upload to TestFlight
       # Set repository variable SKIP_TESTFLIGHT_UPLOAD=true to build & archive without
       # publishing to TestFlight (when testing).
@@ -281,12 +149,3 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
-      # Upload Build artifacts
-      - name: Upload build log, IPA and Symbol artifacts
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: build-artifacts
-          path: |
-            artifacts
-            buildlog
