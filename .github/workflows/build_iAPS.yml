@@ -44,7 +44,13 @@ jobs:
   check_certs: 
     needs: auto_build_check
     name: Check certificates
-    if: needs.auto_build_check.outputs.AUTO_BUILD_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    # One TestFlight run for the tested COB change on this fork only.
+    if: >-
+      needs.auto_build_check.outputs.AUTO_BUILD_ENABLED == 'true' || github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'JohnKitching/iAPS' && github.event_name == 'push' &&
+       github.ref == 'refs/heads/fix/cob-clock-isolation' &&
+       github.event.before == '4e3edc10e81366f3c4a67cee22dd9138b5a4c898' &&
+       vars.FORCE_NUKE_CERTS != 'true' && vars.ENABLE_NUKE_CERTS != 'true')
     uses: ./.github/workflows/create_certs.yml
     secrets: inherit
   check_latest_from_upstream:
