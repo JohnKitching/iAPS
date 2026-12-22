@@ -1,61 +1,166 @@
-name: Test alpha Watch integration
+name: 4. Build iAPS
+run-name: iAPS TestFlight - alpha-testing 5283c97 with Watch
 on:
   push:
-    branches: [ci/watch-2209-setup]
-    paths: [.github/workflows/build_iAPS.yml]
+    branches: ['ci/watch-2209-setup']
+    paths: ['.github/workflows/build_iAPS.yml']
 permissions:
   contents: read
 jobs:
-  watch:
+  build:
+    if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/watch-2209-setup' && github.event.before == 'd5b72d2a9581b46b8d6ee0b60737a1fc62927a78'
+    timeout-minutes: 105
     runs-on: macos-26
-    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: 5283c97e298ed19048e86c946f229dc361f60310
-          submodules: recursive
-          persist-credentials: false
-      - name: Run Watch and Live Activity tests on an iPhone simulator
+      - name: Set special variables
+        env:
+          # APP_IDENTIFIER may be set as a secret (preferred, since it embeds the team id)
+          # or as a repository variable (fallback). The secret wins when both are set.
+          APP_IDENTIFIER_SECRET: ${{ secrets.APP_IDENTIFIER }}
+          APP_IDENTIFIER_VAR: ${{ vars.APP_IDENTIFIER }}
+          BUILD_GROUP_VAR: ${{ vars.BUILD_GROUP }}
+        run: |
+          APP_ID="${APP_IDENTIFIER_SECRET:-$APP_IDENTIFIER_VAR}"
+          if [ -n "$APP_ID" ]; then
+            echo "APP_IDENTIFIER=$APP_ID" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$BUILD_GROUP_VAR" ]; then
+            echo "BUILD_GROUP=$BUILD_GROUP_VAR" >> "$GITHUB_ENV"
+          fi
+        
+      - name: Verify Xcode version
         shell: bash
+        env:
+          USE_XCODE_26: 'true'
         run: |
           set -euo pipefail
+
+          echo "Available Xcode versions:"
           ls -d /Applications/Xcode*.app
+
+          # Xcode 27.1 or newer by default; Xcode 26.x when USE_XCODE_26 is set.
+          # Accepted values must match the runs-on expression of this job.
+          case "${USE_XCODE_26:-}" in
+            true|1|yes)
+              REQUIRED_MAJOR=26
+              REQUIRED_MINOR=0
+              echo "USE_XCODE_26 is set: building with Xcode 26"
+              ;;
+            *)
+              REQUIRED_MAJOR=27
+              REQUIRED_MINOR=1
+              ;;
+          esac
+
+          # Select the latest stable Xcode of the required major version
+          XCODE=$( { for app in /Applications/Xcode_${REQUIRED_MAJOR}.[0-9]*.app; do readlink -f "$app"; done; } \
+          | grep -viE 'beta|Release_Candidate' | sort -uV | tail -1 || true )
+
+          if [ -z "$XCODE" ]; then
+            echo "::error::No stable Xcode ${REQUIRED_MAJOR}.x found on this runner"
+            exit 1
+          fi
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+
+          echo "Active Xcode:"
           xcodebuild -version
-          plutil -lint FreeAPS.xcodeproj/project.pbxproj
-          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
-          # Xcode 26.6 times out inferring the three concatenated arrays in this test fixture.
-          # Make each array type explicit in this disposable test checkout only.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('FreeAPSTests/BasalScheduleTests.swift')
-          text = path.read_text()
-          old = """private let minimedRates = (0 ... 39).map { Double($0) / 40 } + (20 ... 199).map { Double($0) / 20 }
-                  + (100 ... 350).map { Double($0) / 10 }"""
-          new = """private let minimedRates: [Double] = {
-                  let first: [Double] = (0 ... 39).map { Double($0) / 40 }
-                  let second: [Double] = (20 ... 199).map { Double($0) / 20 }
-                  let third: [Double] = (100 ... 350).map { Double($0) / 10 }
-                  return first + second + third
-              }()"""
-          assert text.count(old) == 1
-          path.write_text(text.replace(old, new))
-          PY
-          xcodebuild test -workspace FreeAPS.xcworkspace -scheme FreeAPSWorkspaceTests \
-            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
-            DEVELOPMENT_TEAM=LOCALTEST1 CODE_SIGNING_ALLOWED=NO \
-            -only-testing:FreeAPSTests/BasalScheduleTests \
-            -only-testing:FreeAPSTests/WatchDosingTests \
-            -only-testing:FreeAPSTests/WorkoutHealthSaveTests \
-            -only-testing:FreeAPSTests/WorkoutSampleDecodingTests \
-            -only-testing:FreeAPSTests/WatchChartHistoryTests \
-            -only-testing:FreeAPSTests/WatchChartTreatmentsTests \
-            -only-testing:FreeAPSTests/WatchCustomTempTargetTests \
-            -only-testing:FreeAPSTests/WatchRunningTempTargetTests \
-            -only-testing:FreeAPSTests/ComplicationPushScheduleTests \
-            -only-testing:FreeAPSTests/WatchWorkoutModelTests \
-            -only-testing:FreeAPSTests/WatchHeaderTests \
-            -only-testing:FreeAPSTests/LiveActivityUpdateGateTests \
-            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E 'Test (Case|Suite)|Executed [0-9]|warning:.*[Ww]atch|: error:|FAILED|SUCCEEDED|^Testing|^Failing|fatal|error [0-9]' || {
-              tail -80 "$RUNNER_TEMP/test.log"
-              exit 1
-            }
+
+          VERSION=$(xcodebuild -version | awk '/^Xcode / {print $2}')
+
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
+            echo "::error::Unexpected Xcode version: $VERSION"
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+
+          if (( MAJOR != REQUIRED_MAJOR || MINOR < REQUIRED_MINOR )); then
+            echo "::error::Xcode ${REQUIRED_MAJOR}.${REQUIRED_MINOR} or newer ${REQUIRED_MAJOR}.x required, found $VERSION"
+            exit 1
+          fi
+
+      - name: Checkout the reviewed alpha-testing revision and its submodules
+        uses: actions/checkout@v5
+        with:
+          ref: 5283c97e298ed19048e86c946f229dc361f60310
+          persist-credentials: false
+          submodules: recursive
+      - name: Check source and label archive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5283c97e298ed19048e86c946f229dc361f60310"
+          git switch -c alpha-testing
+          git log -1 --format='%H %s'
+          test -f Packages/Oref/Package.swift
+          test -f Packages/Boost/Package.swift
+          git submodule status --recursive > "$RUNNER_TEMP/modules"
+          if grep -Eq '^[-+U]' "$RUNNER_TEMP/modules"; then exit 1; fi
+      - name: Test Swift Oref against bundled JavaScript
+        run: swift test --package-path Packages/Oref
+      - name: Test Boost package
+        run: swift test --package-path Packages/Boost
+      # Ensure compatible Bundler version for Fastlane (fastlane requires bundler < 3)
+      - name: Install Bundler 2.x
+        run: |
+          gem install bundler -v 2.7.2
+          echo "BUNDLER_VER=2.7.2" >> $GITHUB_ENV
+
+      # Patch Fastlane Match to not print tables
+      - name: Patch Match Tables
+        run: find /usr/local/lib/ruby/gems -name table_printer.rb | xargs sed -i "" "/puts(Terminal::Table.new(params))/d"
+      
+      # Install project dependencies
+      - name: Install project dependencies
+        run: bundle _${{ env.BUNDLER_VER }}_ install
+
+      # Sync the GitHub runner clock with the Windows time server (workaround as suggested in https://github.com/actions/runner/issues/2996)
+      - name: Sync clock
+        run: sudo sntp -sS time.windows.com
+
+      - name: Validate Fastlane access
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane validate_secrets        
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      
+      - name: Provision the Watch profile with existing signing assets
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane certs        
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      
+      # Build signed iAPS IPA file
+      - name: Fastlane Build & Archive
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane build_iAPS        
+        env:
+          MATCH_READONLY: "true"
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      
+      # Upload to TestFlight
+      # Set repository variable SKIP_TESTFLIGHT_UPLOAD=true to build & archive without
+      # publishing to TestFlight (when testing).
+      - name: Fastlane upload to TestFlight
+        if: ${{ vars.SKIP_TESTFLIGHT_UPLOAD != 'true' }}
+        run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane release
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+
