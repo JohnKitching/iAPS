@@ -5,11 +5,12 @@ const first = '5283c97e298ed19048e86c946f229dc361f60310';
 const alpha = 'df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a';
 const newer = '2'.repeat(40);
 const merged = '3'.repeat(40);
-const now = Date.UTC(2026,11,22);
+const firstUpload = Date.parse('2026-12-22T10:57:11Z');
+const now = firstUpload + 60 * 86400000;
 const run = (conclusion, age = 0, head_sha = first) => ({
   conclusion, head_sha, status: conclusion ? 'completed' : 'in_progress', updated_at: new Date(now - age*86400000).toISOString()
 });
-async function test({source = alpha, head = first, runs = [], manual = false, force = false, bad = false}, expected) {
+async function test({source = alpha, head = first, runs = [], manual = false, force = false, bad = false, time = now}, expected) {
   const out = {};
   const summary = {addHeading(){return this}, addRaw(){return this}, async write(){}};
   const context = {repo:{owner:'JohnKitching',repo:'iAPS'},eventName: manual ? 'workflow_dispatch' : 'schedule', payload:{inputs:{force}}};
@@ -25,11 +26,14 @@ async function test({source = alpha, head = first, runs = [], manual = false, fo
     assert.equal(event,'workflow_dispatch');
     return {data:{workflow_runs:runs}};
   }}}};
-  await check({github, context, core, now});
+  await check({github, context, core, now:time});
   assert.deepEqual([out.build,out.sync,out.sha,out.previous_sha], [...expected.map(String),source,head]);
 }
 (async()=>{
   await test({},[true,false]);
+  await test({time:firstUpload},[false,false]);
+  await test({time:firstUpload,source:newer},[true,true]);
+  await test({time:firstUpload,manual:true,force:true},[true,false]);
   await test({runs:[run(null)],manual:true,force:true},[false,false]);
   await test({runs:[run('success',59)]},[false,false]);
   await test({runs:[run('success',60)]},[true,false]);
@@ -43,5 +47,5 @@ async function test({source = alpha, head = first, runs = [], manual = false, fo
   await test({head:merged,source:newer,runs:[run('failure',0,merged)]},[false,false]);
   await assert.rejects(test({head:merged,bad:true}), /Unexpected/);
   await assert.rejects(test({source:'bad'}), /Invalid/);
-  console.log('14 alpha build controller checks passed');
+  console.log('17 alpha build controller checks passed');
 })().catch(e=>{ console.error(e); process.exitCode=1; });

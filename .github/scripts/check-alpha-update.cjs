@@ -32,6 +32,11 @@ module.exports = async function checkAlphaUpdate({ github, context, core, now = 
   const runs = data.workflow_runs;
   const active = runs.find(run => run.status !== 'completed');
   const successful = runs.find(run => run.conclusion === 'success' && run.head_sha === head);
+  // The first integrated build used one Mac after the multi-job workflow timed out.
+  // Its workflow head differs from the verified source checkout, so record that upload explicitly.
+  // https://github.com/JohnKitching/iAPS/actions/runs/51030826531
+  const uploaded = head === '5283c97e298ed19048e86c946f229dc361f60310' &&
+    now - Date.parse('2026-12-22T10:57:11Z') < 60 * 86400000;
   const latest = runs[0];
   const manual = context.eventName === 'workflow_dispatch';
   const force = manual && String(context.payload.inputs?.force) === 'true';
@@ -41,7 +46,7 @@ module.exports = async function checkAlphaUpdate({ github, context, core, now = 
   let build = false;
   if (active) {
     reason = 'Build ' + active.id + ' is active. Skipping this check.';
-  } else if (!changed && !force && successful && ageDays(successful) < 60) {
+  } else if (!changed && !force && (uploaded || (successful && ageDays(successful) < 60))) {
     reason = 'This integration was built successfully within the last 60 days.';
   } else if (!changed && !manual && latest?.head_sha === head &&
              latest.conclusion !== 'success' && ageDays(latest) < 1) {
