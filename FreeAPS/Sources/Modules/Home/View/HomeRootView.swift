@@ -587,7 +587,7 @@ extension Home {
                             .dynamicTypeSize(...DynamicTypeSize.xLarge)
                             .padding(.horizontal, 10)
                             .padding(.bottom, 5)
-                            if !displayGlucose, showsWatchRow {
+                            if showsWatchRow {
                                 // between the CGM and the pump, trailing-aligned with them; display only
                                 ForegroundTimelineView(interval: 5) { date in
                                     WatchHeaderView(timerDate: date)
