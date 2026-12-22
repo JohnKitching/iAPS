@@ -1,22 +1,26 @@
 name: 2. Add Identifiers
 run-name: Add Identifiers (${{ github.ref_name }})
 on:
-  workflow_dispatch:
-
+  push:
+    branches: [ci/watch-2209-setup]
+    paths: [.github/workflows/add_identifiers.yml]
+permissions:
+  contents: read
 jobs:
-  validate:
-    name: Validate
-    uses: ./.github/workflows/validate_secrets.yml
-    secrets: inherit
-
   identifiers:
-    needs: validate
-    runs-on: macos-latest
+    if: github.event.before == 'b629c7106d896b81c762586680e62a369607d5a2' && github.repository == 'JohnKitching/iAPS'
+    runs-on: xcode-27
     steps:
       
       # Checks-out the repo
       - name: Checkout Repo
         uses: actions/checkout@v5
+        with:
+          repository: Artificial-Pancreas/iAPS
+          ref: f7307fbfb8861a73aa8d54d405a90f466ddab389
+          persist-credentials: false
+      - name: Verify upstream Watch source
+        run: test "$(git rev-parse HEAD)" = "f7307fbfb8861a73aa8d54d405a90f466ddab389"
 
       - name: Set special variables
         env:
@@ -52,8 +56,6 @@ jobs:
         run: bundle _${{ env.BUNDLER_VER }}_ exec fastlane identifiers
         env:
           TEAMID: ${{ secrets.TEAMID }}
-          GH_PAT: ${{ secrets.GH_PAT }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
