@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: 240846cc0f26891044d053c2bd8f35c55bd9b6c7
+          ref: 5283c97e298ed19048e86c946f229dc361f60310
           submodules: recursive
           persist-credentials: false
       - name: Run Watch and Live Activity tests on an iPhone simulator
@@ -24,7 +24,7 @@ jobs:
           simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
           xcodebuild test -workspace FreeAPS.xcworkspace -scheme FreeAPSWorkspaceTests \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
-            DEVELOPMENT_TEAM=LOCALTEST1 CODE_SIGNING_ALLOWED=NO -quiet \
+            DEVELOPMENT_TEAM=LOCALTEST1 CODE_SIGNING_ALLOWED=NO \
             -only-testing:FreeAPSTests/WatchDosingTests \
             -only-testing:FreeAPSTests/WorkoutHealthSaveTests \
             -only-testing:FreeAPSTests/WorkoutSampleDecodingTests \
@@ -36,7 +36,7 @@ jobs:
             -only-testing:FreeAPSTests/WatchWorkoutModelTests \
             -only-testing:FreeAPSTests/WatchHeaderTests \
             -only-testing:FreeAPSTests/LiveActivityUpdateGateTests \
-            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E 'Test (Case|Suite)|Executed [0-9]|warning:.*[Ww]atch|error:|FAILED|SUCCEEDED|^Testing|^Failing|fatal|error [0-9]' || {
+            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E 'Test (Case|Suite)|Executed [0-9]|warning:.*[Ww]atch|: error:|FAILED|SUCCEEDED|^Testing|^Failing|fatal|error [0-9]' || {
               tail -80 "$RUNNER_TEMP/test.log"
               exit 1
             }
