@@ -1,5 +1,5 @@
-name: 5. Automatic dev updates
-run-name: Check upstream iAPS dev
+name: 5. Automatic alpha updates
+run-name: Check upstream iAPS alpha
 
 on:
   schedule:
@@ -14,14 +14,14 @@ on:
     branches: [main]
     paths:
       - .github/workflows/syncUpstreamRepo.yml
-      - .github/scripts/check-dev-update.cjs
+      - .github/scripts/check-alpha-update.cjs
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: iaps-dev-update-controller
+  group: iaps-alpha-update-controller
   cancel-in-progress: false
 
 jobs:
@@ -30,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Check controller branch
+        run: test "$GITHUB_REF" = refs/heads/main
+
       - name: Check one-time setup
         id: setup
         env:
@@ -39,10 +42,18 @@ jobs:
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          AUTO_BRANCHES: ${{ vars.AUTO_BUILD_BRANCHES }}
+          AUTO_SYNC: ${{ vars.SCHEDULED_SYNC }}
+          NUKE: ${{ vars.FORCE_NUKE_CERTS }}
+          RENEW: ${{ vars.ENABLE_NUKE_CERTS }}
           SKIP_UPLOAD: ${{ vars.SKIP_TESTFLIGHT_UPLOAD }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -n "$AUTO_BRANCHES" || "$AUTO_SYNC" == true || "$NUKE" == true || "$RENEW" == true ]]; then
+            echo '::error::Check conflicting automatic push, sync or certificate revocation settings.'
+            exit 1
+          fi
           missing=()
           for key in TEAMID GH_PAT FASTLANE_KEY_ID FASTLANE_ISSUER_ID FASTLANE_KEY MATCH_PASSWORD; do
             if [ -z "${!key}" ]; then missing+=("$key"); fi
@@ -63,7 +74,7 @@ jobs:
         if: steps.setup.outputs.ready == 'true'
         uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ github.sha }}
           path: automation
           persist-credentials: false
 
@@ -74,50 +85,73 @@ jobs:
         with:
           github-token: ${{ secrets.GH_PAT }}
           script: |
-            const check = require('./automation/.github/scripts/check-dev-update.cjs');
+            const check = require('./automation/.github/scripts/check-alpha-update.cjs');
             await check({ github, context, core });
 
-      - name: Checkout dev for synchronisation
+      - name: Checkout approved integration
         if: steps.check.outputs.sync == 'true'
         uses: actions/checkout@v5
         with:
-          ref: dev
+          ref: alpha-testing
           path: source
           token: ${{ secrets.GH_PAT }}
           fetch-depth: 0
 
-      - name: Update dev to the exact upstream commit
+      - name: Merge upstream alpha and stop on any conflict
+        id: merge
         if: steps.check.outputs.sync == 'true'
         working-directory: source
         env:
           SOURCE_SHA: ${{ steps.check.outputs.sha }}
+          PREVIOUS_ALPHA: ${{ steps.check.outputs.previous_alpha }}
           EXPECTED_SHA: ${{ steps.check.outputs.previous_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor 240846cc0f26891044d053c2bd8f35c55bd9b6c7 HEAD
+          git merge-base --is-ancestor "$PREVIOUS_ALPHA" HEAD
           git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git "$SOURCE_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
-          git push origin "$SOURCE_SHA:refs/heads/dev" --force-with-lease="refs/heads/dev:$EXPECTED_SHA"
+          git merge-base --is-ancestor "$PREVIOUS_ALPHA" "$SOURCE_SHA" || {
+            echo '::error::Upstream alpha history changed. Manual review required.'
+            exit 1
+          }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-ff --no-edit -m "Update alpha-testing from upstream alpha" -m "Upstream-alpha: $SOURCE_SHA" "$SOURCE_SHA" || {
+            echo '::error::Merge failed. The published branch is unchanged and no build will be requested.'
+            git diff --name-only --diff-filter=U
+            exit 1
+          }
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD^2)" = "$SOURCE_SHA"
+          git push origin HEAD:refs/heads/alpha-testing
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the Watch widget App Group
+        if: steps.check.outputs.build == 'true' && vars.WATCH_APP_GROUP_READY != 'true'
+        run: echo 'Waiting for the one-time Apple App Group assignment for the Watch widget. No signed build requested.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Request the official iAPS TestFlight build
-        if: steps.check.outputs.build == 'true'
+        if: steps.check.outputs.build == 'true' && vars.WATCH_APP_GROUP_READY == 'true'
         uses: actions/github-script@v8
         env:
           SOURCE_SHA: ${{ steps.check.outputs.sha }}
+          EXPECTED_SHA: ${{ steps.merge.outputs.head || steps.check.outputs.previous_sha }}
         with:
           github-token: ${{ secrets.GH_PAT }}
           script: |
             const repo = context.repo;
-            const { data: branch } = await github.rest.repos.getBranch({ ...repo, branch: 'dev' });
-            if (branch.commit.sha !== process.env.SOURCE_SHA) {
-              throw new Error('dev changed during synchronisation; the next check will retry.');
+            const ref = 'alpha-testing';
+            const { data: branch } = await github.rest.repos.getBranch({ ...repo, branch: ref });
+            if (branch.commit.sha !== process.env.EXPECTED_SHA) {
+              throw new Error('Integration branch changed. A later check will retry.');
             }
             await github.rest.actions.createWorkflowDispatch({
-              ...repo, workflow_id: 'build_iAPS.yml', ref: 'dev'
+              ...repo, workflow_id: 'build_iAPS.yml', ref
             });
             await core.summary.addHeading('TestFlight build requested')
-              .addRaw(`Source: Artificial-Pancreas/iAPS dev at ${process.env.SOURCE_SHA}\n\n`)
-              .addLink('Follow the build', `https://github.com/${repo.owner}/${repo.repo}/actions/workflows/build_iAPS.yml`)
+              .addRaw('Upstream alpha ' + process.env.SOURCE_SHA + '\n\nIntegration ' + branch.commit.sha + '\n\n')
+              .addLink('Follow the build', 'https://github.com/JohnKitching/iAPS/actions/workflows/build_iAPS.yml')
               .write();

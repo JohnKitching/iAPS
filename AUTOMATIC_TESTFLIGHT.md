@@ -1,19 +1,12 @@
-# John's automatic iAPS dev builds
+# Automatic iAPS alpha builds
 
-This repository builds unmodified `Artificial-Pancreas/iAPS` **dev** code and
-uploads it through the project's official **4. Build iAPS** workflow.
+The **5. Automatic alpha updates** workflow checks [upstream alpha](https://github.com/Artificial-Pancreas/iAPS/tree/alpha) at 23 minutes past each hour. GitHub may delay scheduled runs. It merges new upstream alpha commits into [alpha-testing](https://github.com/JohnKitching/iAPS/tree/alpha-testing) and requests the official **4. Build iAPS** TestFlight workflow there. Leave `main` as the default branch for automation. This controller leaves `dev` and the separate `alpha` branch alone.
 
-The **5. Automatic dev updates** workflow runs at 23 minutes past every hour
-(UTC; GitHub may delay scheduled runs). It synchronises `dev` to the exact
-upstream commit and requests a build when that commit has not been built
-successfully. It avoids duplicate active builds, waits 24 hours before retrying
-a failed build automatically, and rebuilds unchanged code after 60 days to keep
-a current build available before TestFlight's 90-day expiry.
+The [initial integration](https://github.com/JohnKitching/iAPS/commit/240846cc0f26891044d053c2bd8f35c55bd9b6c7) combines the build 25 stack (statistics, reports, Swift Oref and Boost at `0345a0006283d40831bd4ec7192c35ee56330c45`) and [Watch #2209](https://github.com/Artificial-Pancreas/iAPS/pull/2209) at `f7307fbfb8861a73aa8d54d405a90f466ddab389`. These are experimental revisions. The Watch complication uses the same Statistics bands as Live Activity. Changes to open PRs and additional PRs require separate review. Changes already merged into upstream alpha come through automatically.
 
-`main` holds this automation. Keep it as the default branch and do not sync it
-with upstream. `dev` is managed automatically and can be replaced when upstream
-changes; make personal source changes on another branch. No algorithm or dosing
-code is changed by this automation.
+If a merge conflicts or upstream history is rewritten, the check fails before pushing or building. Review the Actions log. To approve a new integration, review the combined branch, update both initial commit constants in the check and its tests, and the ancestry check in the workflow. Do not force-push to `alpha-testing`.
+
+The controller skips active builds, retries failures after 24 hours and refreshes successful builds after 60 days. Skipped push jobs do not count as uploads. Run `node .github/scripts/test-alpha.cjs` to test the controller.
 
 ## One-time setup
 
@@ -36,19 +29,19 @@ Follow the [official iAPS TestFlight instructions](https://github.com/Artificial
 | `MATCH_PASSWORD` | Strong encryption password for Match signing files; use its existing password if reusing Match-Secrets |
 
 5. Keep `AUTO_BUILD_BRANCHES` unset. This controller explicitly requests builds;
-   enabling push builds would create duplicates. Keep `SCHEDULED_SYNC` unset:
+   as push builds would create duplicates. Keep `SCHEDULED_SYNC` unset because
    this controller synchronises the intended commit before building.
 6. Leave `SKIP_TESTFLIGHT_UPLOAD` unset or `false` to allow uploads.
-7. Run **1. Validate Secrets** with branch **dev**, followed by
-   **2. Add Identifiers** with branch **dev**.
+7. Run **1. Validate Secrets** with branch **alpha-testing**, followed by
+   **2. Add Identifiers** with branch **alpha-testing**.
 8. In the Apple Developer portal, assign the Loop App Group to the iAPS app and
-   Watch identifiers as described in the official instructions. Existing Xcode
+   Watch identifiers, including the widget ending in `.watchkitapp.widget`, as described in the official instructions. Existing Xcode
    signing does not guarantee that the distribution profiles have these assignments.
 9. Create the iAPS app record in App Store Connect using the matching bundle ID,
    then add yourself to its TestFlight internal testing group with automatic
    build distribution enabled. Keep your existing bundle ID if it is a custom one:
    configure the optional `APP_IDENTIFIER` repository secret accordingly.
-10. Run **5. Automatic dev updates** on **main**. Follow the separate
+10. Run **5. Automatic alpha updates** on **main**. Follow the separate
     **4. Build iAPS** run through its TestFlight upload and Apple's processing.
 
 The controller waits without starting builds while any of the six secrets is
@@ -56,16 +49,16 @@ missing. Its Actions summary lists missing secret names without exposing values.
 It also waits while `SKIP_TESTFLIGHT_UPLOAD=true`.
 
 The upstream certificate workflow can revoke all distribution certificates when
-`ENABLE_NUKE_CERTS=true` or `FORCE_NUKE_CERTS=true`. Leave these unset initially.
+`ENABLE_NUKE_CERTS=true` or `FORCE_NUKE_CERTS=true`. Leave both unset. The controller stops if either is enabled.
 If certificate renewal later fails, inspect the logs before enabling revocation,
 especially when other apps share your Apple Developer account.
 
 ## Manual controls
 
-- **5. Automatic dev updates → Run workflow → main** checks now and can retry
+- **5. Automatic alpha updates → Run workflow → main** checks now and can retry
   a failed build immediately. Tick **force** to rebuild unchanged code too.
-- **4. Build iAPS → Run workflow → dev** builds the current mirrored dev branch.
-- Disable **5. Automatic dev updates** in Actions to pause future automatic checks.
+- **4. Build iAPS → Run workflow → dev** builds the current combined branch.
+- Disable **5. Automatic alpha updates** in Actions to pause future automatic checks.
 - To choose when new builds install, turn off iAPS automatic updates in TestFlight.
 
 Uploading a build is separate from installing it. Verify the first successful
