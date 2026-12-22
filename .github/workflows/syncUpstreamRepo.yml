@@ -129,12 +129,8 @@ jobs:
           git push origin HEAD:refs/heads/alpha-testing
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for the Watch widget App Group
-        if: steps.check.outputs.build == 'true' && vars.WATCH_APP_GROUP_READY != 'true'
-        run: echo 'Waiting for the one-time Apple App Group assignment for the Watch widget. No signed build requested.' >> "$GITHUB_STEP_SUMMARY"
-
       - name: Request the official iAPS TestFlight build
-        if: steps.check.outputs.build == 'true' && vars.WATCH_APP_GROUP_READY == 'true'
+        if: steps.check.outputs.build == 'true'
         uses: actions/github-script@v8
         env:
           SOURCE_SHA: ${{ steps.check.outputs.sha }}

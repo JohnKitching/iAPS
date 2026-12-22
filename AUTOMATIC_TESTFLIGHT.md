@@ -25,10 +25,10 @@ Follow the [official iAPS TestFlight instructions](https://github.com/Artificial
 | `FASTLANE_KEY_ID` | App Store Connect API key ID |
 | `FASTLANE_ISSUER_ID` | App Store Connect API issuer ID |
 | `FASTLANE_KEY` | Complete downloaded `.p8` private key text |
-| `GH_PAT` | GitHub token with access to this repository and private Match-Secrets; the classic token needs `repo` and `workflow` scopes |
-| `MATCH_PASSWORD` | Strong encryption password for Match signing files; use its existing password if reusing Match-Secrets |
+| `GH_PAT` | GitHub token with access to this repository and private Match-Secrets. The classic token needs `repo` and `workflow` scopes |
+| `MATCH_PASSWORD` | Strong encryption password for Match signing files. Use its existing password if reusing Match-Secrets |
 
-5. Keep `AUTO_BUILD_BRANCHES` unset. This controller explicitly requests builds;
+5. Keep `AUTO_BUILD_BRANCHES` unset. This controller explicitly requests builds,
    as push builds would create duplicates. Keep `SCHEDULED_SYNC` unset because
    this controller synchronises the intended commit before building.
 6. Leave `SKIP_TESTFLIGHT_UPLOAD` unset or `false` to allow uploads.
@@ -39,10 +39,9 @@ Follow the [official iAPS TestFlight instructions](https://github.com/Artificial
    signing does not guarantee that the distribution profiles have these assignments.
 9. Create the iAPS app record in App Store Connect using the matching bundle ID,
    then add yourself to its TestFlight internal testing group with automatic
-   build distribution enabled. Keep your existing bundle ID if it is a custom one:
+   build distribution enabled. Keep your existing bundle ID if it is a custom one and
    configure the optional `APP_IDENTIFIER` repository secret accordingly.
-10. Once Apple confirms the widget’s App Group is saved, set the repository variable `WATCH_APP_GROUP_READY` to `true` to enable signed builds.
-11. Run **5. Automatic alpha updates** on **main**. Follow the separate
+10. Run **5. Automatic alpha updates** on **main**. Follow the separate
     **4. Build iAPS** run through its TestFlight upload and Apple's processing.
 
 The controller waits without starting builds while any of the six secrets is
@@ -58,7 +57,7 @@ especially when other apps share your Apple Developer account.
 
 - **5. Automatic alpha updates → Run workflow → main** checks now and can retry
   a failed build immediately. Tick **force** to rebuild unchanged code too.
-- **4. Build iAPS → Run workflow → dev** builds the current combined branch.
+- **4. Build iAPS → Run workflow → alpha-testing** builds the current combined branch.
 - Disable **5. Automatic alpha updates** in Actions to pause future automatic checks.
 - To choose when new builds install, turn off iAPS automatic updates in TestFlight.
 
