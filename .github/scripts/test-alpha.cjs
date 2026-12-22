@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const check = require('./check-alpha-update.cjs');
-const first = '240846cc0f26891044d053c2bd8f35c55bd9b6c7';
+const first = '5283c97e298ed19048e86c946f229dc361f60310';
 const alpha = 'df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a';
 const newer = '2'.repeat(40);
 const merged = '3'.repeat(40);

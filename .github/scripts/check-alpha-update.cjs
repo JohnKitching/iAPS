@@ -2,7 +2,7 @@
 
 // The initial integration has both reviewed PR heads as parents. All later
 // automatic commits are two-parent merges of this line with upstream alpha.
-const initial = '240846cc0f26891044d053c2bd8f35c55bd9b6c7';
+const initial = '5283c97e298ed19048e86c946f229dc361f60310';
 const initialAlpha = 'df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a';
 const branch = 'alpha-testing';
 const isSha = value => /^[0-9a-f]{40}$/.test(value);

@@ -2,7 +2,7 @@
 
 The **5. Automatic alpha updates** workflow checks [upstream alpha](https://github.com/Artificial-Pancreas/iAPS/tree/alpha) at 23 minutes past each hour. GitHub may delay scheduled runs. It merges new upstream alpha commits into [alpha-testing](https://github.com/JohnKitching/iAPS/tree/alpha-testing) and requests the official **4. Build iAPS** TestFlight workflow there. Leave `main` as the default branch for automation. This controller leaves `dev` and the separate `alpha` branch alone.
 
-The [initial integration](https://github.com/JohnKitching/iAPS/commit/240846cc0f26891044d053c2bd8f35c55bd9b6c7) combines the build 25 stack (statistics, reports, Swift Oref and Boost at `0345a0006283d40831bd4ec7192c35ee56330c45`) and [Watch #2209](https://github.com/Artificial-Pancreas/iAPS/pull/2209) at `f7307fbfb8861a73aa8d54d405a90f466ddab389`. These are experimental revisions. The Watch complication uses the same Statistics bands as Live Activity. Changes to open PRs and additional PRs require separate review. Changes already merged into upstream alpha come through automatically.
+The [initial integration](https://github.com/JohnKitching/iAPS/commit/240846cc0f26891044d053c2bd8f35c55bd9b6c7) combines the build 25 stack (statistics, reports, Swift Oref and Boost at `0345a0006283d40831bd4ec7192c35ee56330c45`) and [Watch #2209](https://github.com/Artificial-Pancreas/iAPS/pull/2209) at `f7307fbfb8861a73aa8d54d405a90f466ddab389`. The [Home compatibility fix](https://github.com/JohnKitching/iAPS/commit/5283c97e298ed19048e86c946f229dc361f60310) uses the Watch row setting on the fixed-height header. These are experimental revisions. The Watch complication uses the same Statistics bands as Live Activity. Changes to open PRs and additional PRs require separate review. Changes already merged into upstream alpha come through automatically.
 
 If a merge conflicts or upstream history is rewritten, the check fails before pushing or building. Review the Actions log. To approve a new integration, review the combined branch, update both initial commit constants in the check and its tests, and the ancestry check in the workflow. Do not force-push to `alpha-testing`.
 
@@ -41,7 +41,8 @@ Follow the [official iAPS TestFlight instructions](https://github.com/Artificial
    then add yourself to its TestFlight internal testing group with automatic
    build distribution enabled. Keep your existing bundle ID if it is a custom one:
    configure the optional `APP_IDENTIFIER` repository secret accordingly.
-10. Run **5. Automatic alpha updates** on **main**. Follow the separate
+10. Once Apple confirms the widget’s App Group is saved, set the repository variable `WATCH_APP_GROUP_READY` to `true` to enable signed builds.
+11. Run **5. Automatic alpha updates** on **main**. Follow the separate
     **4. Build iAPS** run through its TestFlight upload and Apple's processing.
 
 The controller waits without starting builds while any of the six secrets is

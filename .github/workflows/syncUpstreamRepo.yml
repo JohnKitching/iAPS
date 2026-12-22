@@ -109,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          git merge-base --is-ancestor 240846cc0f26891044d053c2bd8f35c55bd9b6c7 HEAD
+          git merge-base --is-ancestor 5283c97e298ed19048e86c946f229dc361f60310 HEAD
           git merge-base --is-ancestor "$PREVIOUS_ALPHA" HEAD
           git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git "$SOURCE_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
