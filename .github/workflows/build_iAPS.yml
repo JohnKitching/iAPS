@@ -1,4 +1,4 @@
-name: Prepare reviewed alpha + Watch integration
+name: Test alpha Watch integration
 on:
   push:
     branches: [ci/watch-2209-setup]
@@ -6,60 +6,37 @@ on:
 permissions:
   contents: read
 jobs:
-  integrate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  watch:
+    runs-on: xcode-27
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
-          token: ${{ secrets.GH_PAT }}
-      - name: Combine build 25 with Watch 2209 at the reviewed revisions
-        env:
-          BASE: df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a
-          STACK: 0345a0006283d40831bd4ec7192c35ee56330c45
-          WATCH: f7307fbfb8861a73aa8d54d405a90f466ddab389
-          AUTO: ${{ vars.AUTO_BUILD_BRANCHES }}
+          ref: 240846cc0f26891044d053c2bd8f35c55bd9b6c7
+          submodules: recursive
+          persist-credentials: false
+      - name: Run Watch and Live Activity tests on an iPhone simulator
         shell: bash
         run: |
           set -euo pipefail
-          test -z "$AUTO"
-          git fetch --no-tags --unshallow https://github.com/Artificial-Pancreas/iAPS.git "$STACK" "$WATCH"
-          test "$(git merge-base "$STACK" "$WATCH")" = "$BASE"
-          git switch --detach "$STACK"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git merge --no-commit --no-ff "$WATCH" || test -f .git/MERGE_HEAD
-          git diff --name-only --diff-filter=U
-          # Reproduce the reviewed file merges and require exact blob matches.
-          scratch=$(mktemp -d)
-          resolve_pair() {
-            file=$1
-            git show "$BASE:$file" > "$scratch/base"
-            git show "$STACK:$file" > "$scratch/stack"
-            git show "$WATCH:$file" > "$scratch/watch"
-            git merge-file --diff3 -p "$scratch/stack" "$scratch/base" "$scratch/watch" > "$scratch/conflicts" || test "$?" = "$2"
-            sed -E '/^(<<<<<<< |[|]{7} |=======|>>>>>>> )/d' "$scratch/conflicts" > "$file"
-            git add -- "$file"
-          }
-          resolve_pair 'FreeAPS.xcodeproj/project.pbxproj' 40
-          resolve_pair 'FreeAPS/Sources/Modules/Home/View/HomeRootView.swift' 1
-          # Watch shares the renderer with Live Activity. Keep both on the Statistics band edges.
-          git restore --source="$WATCH" --staged --worktree -- 'LiveActivity/Views/LiveActivityChart.swift'
-          manager='FreeAPS/Sources/Services/WatchManager/WatchManager.swift'
-          sed -i '/^        guard let suggestion = complicationSuggestion else { return nil }$/a\        let bands = StatsBands(settings: settings)' "$manager"
-          sed -i 's/chartLowThreshold: Int(settings.low)/chartLowThreshold: bands.low/;s/chartHighThreshold: Int(settings.high)/chartHighThreshold: bands.high/' "$manager"
-          git add -- "$manager"
-          test -z "$(git ls-files -u)"
-          test "$(git rev-parse ':FreeAPS.xcodeproj/project.pbxproj')" = '976fea9230d5f5c33b93834b22a4312a4cac02f4'
-          test "$(git rev-parse ':FreeAPS/Sources/APS/AppCoordinator.swift')" = '6bc71900739882b6e9717aa6fc66d4f73eef6645'
-          test "$(git rev-parse ':FreeAPS/Sources/Modules/Home/View/HomeRootView.swift')" = 'f34cf20c89622e3adf4a866dde98cf5b82687f21'
-          test "$(git rev-parse ':FreeAPS/Sources/Modules/Settings/View/SettingsRootView.swift')" = 'ba1bd963a476fdc9861c342449b95a585eeaad82'
-          test "$(git rev-parse ':FreeAPS/Sources/Modules/UIUX/View/UIUXRootView.swift')" = 'eb94c37cadfd41c32349327416afecd378ac4182'
-          test "$(git rev-parse ':FreeAPS/Sources/Services/LiveActivity/LiveActitiyShared.swift')" = 'b82397758b38d88a04afce14677344ab092c845b'
-          test "$(git rev-parse ':FreeAPS/Sources/Services/WatchManager/WatchManager.swift')" = '438b4c98dcc591d45ec2306a32a792c3898314b9'
-          test "$(git rev-parse ':LiveActivity/Views/LiveActivityChart.swift')" = 'e580ea03e503819757611dde29fb406993d3eed5'
-          git diff --exit-code --cached "$STACK" -- Packages/ .gitmodules .github/workflows/
-          git diff --exit-code --cached "$WATCH" -- fastlane/
-          git commit -m 'Merge iAPS Watch #2209 into the reviewed Swift Oref and Boost stack' -m 'Preserve both Home layouts, use the shared chart renderer and match the Watch complication to the Statistics glucose bands.'
-          git show -s --format='%H %P'
-          git push origin HEAD:refs/heads/alpha-testing --force-with-lease=refs/heads/alpha-testing:
+          xcodebuild -version
+          plutil -lint FreeAPS.xcodeproj/project.pbxproj
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
+          xcodebuild test -workspace FreeAPS.xcworkspace -scheme FreeAPSWorkspaceTests \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            DEVELOPMENT_TEAM=LOCALTEST1 CODE_SIGNING_ALLOWED=NO -quiet \
+            -only-testing:FreeAPSTests/WatchDosingTests \
+            -only-testing:FreeAPSTests/WorkoutHealthSaveTests \
+            -only-testing:FreeAPSTests/WorkoutSampleDecodingTests \
+            -only-testing:FreeAPSTests/WatchChartHistoryTests \
+            -only-testing:FreeAPSTests/WatchChartTreatmentsTests \
+            -only-testing:FreeAPSTests/WatchCustomTempTargetTests \
+            -only-testing:FreeAPSTests/WatchRunningTempTargetTests \
+            -only-testing:FreeAPSTests/ComplicationPushScheduleTests \
+            -only-testing:FreeAPSTests/WatchWorkoutModelTests \
+            -only-testing:FreeAPSTests/WatchHeaderTests \
+            -only-testing:FreeAPSTests/LiveActivityUpdateGateTests \
+            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E 'Test (Case|Suite)|Executed [0-9]|warning:.*[Ww]atch|error:|FAILED|SUCCEEDED|^Testing|^Failing|fatal|error [0-9]' || {
+              tail -80 "$RUNNER_TEMP/test.log"
+              exit 1
+            }
