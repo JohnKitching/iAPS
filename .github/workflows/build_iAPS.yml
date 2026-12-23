@@ -1,5 +1,5 @@
 name: 4. Build iAPS
-run-name: iAPS TestFlight - alpha with Oref 937fa7f and Watch 8ed44cc
+run-name: iAPS TestFlight - alpha with Statistics b028958 and Watch 8ed44cc
 on:
   push:
     branches: ['ci/watch-2209-setup']
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   integrate:
-    if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/watch-2209-setup' && github.event.before == 'c840324b929808f019dcee2eaaa7ebc70a23c972' && vars.FORCE_NUKE_CERTS != 'true' && vars.ENABLE_NUKE_CERTS != 'true'
+    if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/watch-2209-setup' && github.event.before == '994d0764a20d9b72c2c544f88ab42b498dcc4216' && vars.FORCE_NUKE_CERTS != 'true' && vars.ENABLE_NUKE_CERTS != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,63 +27,38 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "5283c97e298ed19048e86c946f229dc361f60310"
-          git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git 623241f0cb87e3a3777e6c1e78e1c0368e13f72c 8ed44cc505de18a54b19648e7aa0f1b2474ce352
-          git merge-base --is-ancestor 0345a0006283d40831bd4ec7192c35ee56330c45 623241f0cb87e3a3777e6c1e78e1c0368e13f72c
-          git merge-base --is-ancestor f7307fbfb8861a73aa8d54d405a90f466ddab389 8ed44cc505de18a54b19648e7aa0f1b2474ce352
+          test "$(git rev-parse HEAD)" = "c23cd5bb0d9d3ce3f0a8a38502edabe939758d0b"
+          git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git bd34a5ae940c1d09919b3027008f90b76025d0ed
+          git merge-base --is-ancestor 623241f0cb87e3a3777e6c1e78e1c0368e13f72c bd34a5ae940c1d09919b3027008f90b76025d0ed
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git merge --no-ff -m 'Refresh Statistics #2121, Reports #2166, Swift Oref #2177 and Boost #2189 including alpha #2210' 623241f0cb87e3a3777e6c1e78e1c0368e13f72c
-          git merge --no-ff -m 'Integrate Watch #2209 quick action and glucose delta layout' 8ed44cc505de18a54b19648e7aa0f1b2474ce352
-          for ref in c0b5e9c92594c3f3b1919749411c062bb73c8a7e 9628b2e5bd7b2669cd8548fc8a8e0e986e10818f 1504cf4a780c5bab1db4de63ec7581ba0966b193 937fa7fce9ec70dd41ddf87bbf0e629ae54e22ed 623241f0cb87e3a3777e6c1e78e1c0368e13f72c 8ed44cc505de18a54b19648e7aa0f1b2474ce352; do
+          git merge --no-ff -m 'Update Statistics #2121 with missing meal history through Reports #2166, Swift Oref #2177 and Boost #2189' bd34a5ae940c1d09919b3027008f90b76025d0ed
+          for ref in c0b5e9c92594c3f3b1919749411c062bb73c8a7e b028958e86ecb1778335d341eff8908719010ad2 5b8613081b6f0b6abc0b8a60c355157662bc95f7 5181f6094f0ec0107aaf1dfb5a7567f0f95a8622 bd34a5ae940c1d09919b3027008f90b76025d0ed 8ed44cc505de18a54b19648e7aa0f1b2474ce352; do
             git merge-base --is-ancestor "$ref" HEAD
           done
-          git diff --exit-code 5283c97e298ed19048e86c946f229dc361f60310 HEAD -- .github fastlane .gitmodules FreeAPS.xcodeproj FreeAPS/Sources/Modules/Home/View/HomeRootView.swift
-          git diff --name-only 5283c97e298ed19048e86c946f229dc361f60310 HEAD > "$RUNNER_TEMP/actual"
+          git diff --exit-code c23cd5bb0d9d3ce3f0a8a38502edabe939758d0b HEAD -- .github fastlane .gitmodules FreeAPS.xcodeproj FreeAPS/Sources/Modules/Home/View/HomeRootView.swift
+          git diff --name-only c23cd5bb0d9d3ce3f0a8a38502edabe939758d0b HEAD > "$RUNNER_TEMP/actual"
           cat > "$RUNNER_TEMP/expected" <<'PATHS'
-          FreeAPS/Resources/javascript/bundle/oref0-bridge.js
-          FreeAPS/Sources/Modules/BasalProfileEditor/BasalProfileEditorStateModel.swift
-          FreeAPS/Sources/Modules/BasalProfileEditor/View/BasalProfileEditorRootView.swift
-          FreeAPS/Sources/Modules/CREditor/CREditorStateModel.swift
-          FreeAPS/Sources/Modules/CREditor/View/CREditorRootView.swift
-          FreeAPS/Sources/Modules/ISFEditor/ISFEditorStateModel.swift
-          FreeAPS/Sources/Modules/ISFEditor/View/ISFEditorRootView.swift
-          FreeAPS/Sources/Modules/PreferencesEditor/PreferencesEditorDataFlow.swift
-          FreeAPS/Sources/Modules/PreferencesEditor/PreferencesEditorStateModel.swift
-          FreeAPS/Sources/Modules/PreferencesEditor/View/PreferencesEditorRootView.swift
-          FreeAPS/Sources/Modules/TargetsEditor/TargetsEditorStateModel.swift
-          FreeAPS/Sources/Modules/TargetsEditor/View/TargetsEditorRootView.swift
-          FreeAPSTests/BasalScheduleTests.swift
-          Packages/Oref/Sources/OrefCore/Oref0+CarbAbsorption.swift
-          Packages/Oref/Sources/OrefCore/Oref0+Meal.swift
-          Packages/Oref/Sources/OrefCore/Oref0+MealInputs.swift
-          Packages/Oref/Sources/OrefCore/ProfileLookup.swift
-          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+Meal.swift
-          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+Profile.swift
-          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+ProfileValidation.swift
-          Packages/Oref/Sources/OrefModels/Preferences.swift
-          Packages/Oref/Sources/OrefModels/Profile.swift
-          Packages/Oref/Tests/OrefTests/AutotuneOracleTests.swift
-          Packages/Oref/Tests/OrefTests/IAPSProfileTests.swift
-          Packages/Oref/Tests/OrefTests/MealAbsorptionOracleTests.swift
-          Packages/Oref/Tests/OrefTests/MealOracleTests.swift
-          Packages/Oref/Tests/OrefTests/MealTests.swift
-          Packages/Oref/Tests/OrefTests/OrefTests.swift
-          Packages/Oref/Tests/OrefTests/ProfileCaseGenerator.swift
-          FreeAPS/Sources/Modules/Home/View/Header/CurrentGlucoseView.swift
-          FreeAPS/Sources/Modules/WatchConfig/View/WatchConfigRootView.swift
-          FreeAPS/Sources/Modules/WatchConfig/WatchConfigStateModel.swift
-          FreeAPS/Sources/Services/WatchManager/WatchManager.swift
-          FreeAPSTests/WatchAppTests.swift
-          FreeAPSWatch WatchKit Extension/DataFlow.swift
-          FreeAPSWatch WatchKit Extension/Views/MainView.swift
-          FreeAPSWatch WatchKit Extension/Views/TreatmentsPage.swift
-          FreeAPSWatch WatchKit Extension/WatchStateModel.swift
-          FreeAPSWatch WatchKit Extension/WorkoutModel.swift
+          FreeAPS/Sources/APS/Storage/CoreDataStorage.swift
+          FreeAPS/Sources/Models/NightscoutInsulinTreatment.swift
+          FreeAPS/Sources/Modules/Stat/StatDataFlow.swift
+          FreeAPS/Sources/Modules/Stat/StatProvider.swift
+          FreeAPS/Sources/Modules/Stat/StatStateModel.swift
+          FreeAPS/Sources/Modules/Stat/View/Meals/MealsView.swift
+          FreeAPS/Sources/Modules/Stat/View/StatRootView.swift
+          FreeAPS/Sources/Services/HealthKit/HealthKitManager.swift
+          FreeAPS/Sources/Services/HealthKit/HealthKitRecords.swift
+          FreeAPS/Sources/Services/Network/NightscoutAPI.swift
+          FreeAPS/Sources/Services/Network/NightscoutManager.swift
+          FreeAPS/Sources/Services/Statistics/MealStatsEngine.swift
+          FreeAPSTests/GlucoseStatisticsCacheTests.swift
+          FreeAPSTests/GoodBadDaysTabsTests.swift
+          FreeAPSTests/InsulinMealsTabsTests.swift
+          FreeAPSTests/StatsTestSupport.swift
           PATHS
           diff -u <(LC_ALL=C sort "$RUNNER_TEMP/expected") <(LC_ALL=C sort "$RUNNER_TEMP/actual")
-          git diff --stat 5283c97e298ed19048e86c946f229dc361f60310 HEAD
-          git push origin HEAD:refs/heads/ci/alpha-623241f-8ed44cc
+          git diff --stat c23cd5bb0d9d3ce3f0a8a38502edabe939758d0b HEAD
+          git push origin HEAD:refs/heads/ci/alpha-bd34a5a-8ed44cc
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   build:
     needs: integrate
