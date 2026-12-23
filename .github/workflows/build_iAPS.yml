@@ -1,14 +1,94 @@
 name: 4. Build iAPS
-run-name: iAPS TestFlight - alpha-testing 5283c97 with Watch
+run-name: iAPS TestFlight - alpha with Oref 937fa7f and Watch 8ed44cc
 on:
   push:
     branches: ['ci/watch-2209-setup']
     paths: ['.github/workflows/build_iAPS.yml']
 permissions:
   contents: read
+concurrency:
+  group: iaps-alpha-update-controller
+  cancel-in-progress: false
 jobs:
+  integrate:
+    if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/watch-2209-setup' && github.event.before == 'c840324b929808f019dcee2eaaa7ebc70a23c972' && vars.FORCE_NUKE_CERTS != 'true' && vars.ENABLE_NUKE_CERTS != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.merge.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: alpha-testing
+          fetch-depth: 0
+      - name: Merge the pinned PRs into a candidate without changing alpha-testing
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5283c97e298ed19048e86c946f229dc361f60310"
+          git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git 623241f0cb87e3a3777e6c1e78e1c0368e13f72c 8ed44cc505de18a54b19648e7aa0f1b2474ce352
+          git merge-base --is-ancestor 0345a0006283d40831bd4ec7192c35ee56330c45 623241f0cb87e3a3777e6c1e78e1c0368e13f72c
+          git merge-base --is-ancestor f7307fbfb8861a73aa8d54d405a90f466ddab389 8ed44cc505de18a54b19648e7aa0f1b2474ce352
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-ff -m 'Refresh Statistics #2121, Reports #2166, Swift Oref #2177 and Boost #2189 including alpha #2210' 623241f0cb87e3a3777e6c1e78e1c0368e13f72c
+          git merge --no-ff -m 'Integrate Watch #2209 quick action and glucose delta layout' 8ed44cc505de18a54b19648e7aa0f1b2474ce352
+          for ref in c0b5e9c92594c3f3b1919749411c062bb73c8a7e 9628b2e5bd7b2669cd8548fc8a8e0e986e10818f 1504cf4a780c5bab1db4de63ec7581ba0966b193 937fa7fce9ec70dd41ddf87bbf0e629ae54e22ed 623241f0cb87e3a3777e6c1e78e1c0368e13f72c 8ed44cc505de18a54b19648e7aa0f1b2474ce352; do
+            git merge-base --is-ancestor "$ref" HEAD
+          done
+          git diff --exit-code 5283c97e298ed19048e86c946f229dc361f60310 HEAD -- .github fastlane .gitmodules FreeAPS.xcodeproj FreeAPS/Sources/Modules/Home/View/HomeRootView.swift
+          git diff --name-only 5283c97e298ed19048e86c946f229dc361f60310 HEAD > "$RUNNER_TEMP/actual"
+          cat > "$RUNNER_TEMP/expected" <<'PATHS'
+          FreeAPS/Resources/javascript/bundle/oref0-bridge.js
+          FreeAPS/Sources/Modules/BasalProfileEditor/BasalProfileEditorStateModel.swift
+          FreeAPS/Sources/Modules/BasalProfileEditor/View/BasalProfileEditorRootView.swift
+          FreeAPS/Sources/Modules/CREditor/CREditorStateModel.swift
+          FreeAPS/Sources/Modules/CREditor/View/CREditorRootView.swift
+          FreeAPS/Sources/Modules/ISFEditor/ISFEditorStateModel.swift
+          FreeAPS/Sources/Modules/ISFEditor/View/ISFEditorRootView.swift
+          FreeAPS/Sources/Modules/PreferencesEditor/PreferencesEditorDataFlow.swift
+          FreeAPS/Sources/Modules/PreferencesEditor/PreferencesEditorStateModel.swift
+          FreeAPS/Sources/Modules/PreferencesEditor/View/PreferencesEditorRootView.swift
+          FreeAPS/Sources/Modules/TargetsEditor/TargetsEditorStateModel.swift
+          FreeAPS/Sources/Modules/TargetsEditor/View/TargetsEditorRootView.swift
+          FreeAPSTests/BasalScheduleTests.swift
+          Packages/Oref/Sources/OrefCore/Oref0+CarbAbsorption.swift
+          Packages/Oref/Sources/OrefCore/Oref0+Meal.swift
+          Packages/Oref/Sources/OrefCore/Oref0+MealInputs.swift
+          Packages/Oref/Sources/OrefCore/ProfileLookup.swift
+          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+Meal.swift
+          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+Profile.swift
+          Packages/Oref/Sources/OrefIAPS/IAPSAlgorithm+ProfileValidation.swift
+          Packages/Oref/Sources/OrefModels/Preferences.swift
+          Packages/Oref/Sources/OrefModels/Profile.swift
+          Packages/Oref/Tests/OrefTests/AutotuneOracleTests.swift
+          Packages/Oref/Tests/OrefTests/IAPSProfileTests.swift
+          Packages/Oref/Tests/OrefTests/MealAbsorptionOracleTests.swift
+          Packages/Oref/Tests/OrefTests/MealOracleTests.swift
+          Packages/Oref/Tests/OrefTests/MealTests.swift
+          Packages/Oref/Tests/OrefTests/OrefTests.swift
+          Packages/Oref/Tests/OrefTests/ProfileCaseGenerator.swift
+          FreeAPS/Sources/Modules/Home/View/Header/CurrentGlucoseView.swift
+          FreeAPS/Sources/Modules/WatchConfig/View/WatchConfigRootView.swift
+          FreeAPS/Sources/Modules/WatchConfig/WatchConfigStateModel.swift
+          FreeAPS/Sources/Services/WatchManager/WatchManager.swift
+          FreeAPSTests/WatchAppTests.swift
+          FreeAPSWatch WatchKit Extension/DataFlow.swift
+          FreeAPSWatch WatchKit Extension/Views/MainView.swift
+          FreeAPSWatch WatchKit Extension/Views/TreatmentsPage.swift
+          FreeAPSWatch WatchKit Extension/WatchStateModel.swift
+          FreeAPSWatch WatchKit Extension/WorkoutModel.swift
+          PATHS
+          diff -u <(LC_ALL=C sort "$RUNNER_TEMP/expected") <(LC_ALL=C sort "$RUNNER_TEMP/actual")
+          git diff --stat 5283c97e298ed19048e86c946f229dc361f60310 HEAD
+          git push origin HEAD:refs/heads/ci/alpha-623241f-8ed44cc
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   build:
-    if: vars.SKIP_TESTFLIGHT_UPLOAD != 'true' && github.repository == 'JohnKitching/iAPS' && github.ref_name == 'ci/watch-2209-setup' && github.event.before == 'bfaf853c55e0fbbb009f0a488ee6cf9296806c6b'
+    needs: integrate
+    env:
+      REVISION: ${{ needs.integrate.outputs.revision }}
     timeout-minutes: 105
     runs-on: xcode-27
     steps:
@@ -80,16 +160,16 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout the reviewed alpha-testing revision and its submodules
+      - name: Checkout the combined alpha-testing revision and its submodules
         uses: actions/checkout@v5
         with:
-          ref: 5283c97e298ed19048e86c946f229dc361f60310
+          ref: ${{ needs.integrate.outputs.revision }}
           persist-credentials: false
           submodules: recursive
       - name: Check source and label archive
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "5283c97e298ed19048e86c946f229dc361f60310"
+          test "$(git rev-parse HEAD)" = "$REVISION"
           git switch -c alpha-testing
           git log -1 --format='%H %s'
           test -f Packages/Oref/Package.swift
