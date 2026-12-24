@@ -1,9 +1,9 @@
 'use strict';
 
-// The initial integration has both reviewed PR heads as parents. All later
-// automatic commits are two-parent merges of this line with upstream alpha.
-const initial = '5283c97e298ed19048e86c946f229dc361f60310';
-const initialAlpha = 'df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a';
+// Reviewed integration for build 28 and the upstream alpha revision included in it.
+// Subsequent automatic updates merge upstream alpha into this line.
+const initial = 'f88f91502ae7a74f7d01fb74be26a054ac6e1f6a';
+const initialAlpha = 'c0b5e9c92594c3f3b1919749411c062bb73c8a7e';
 const branch = 'alpha-testing';
 const isSha = value => /^[0-9a-f]{40}$/.test(value);
 
@@ -32,11 +32,10 @@ module.exports = async function checkAlphaUpdate({ github, context, core, now = 
   const runs = data.workflow_runs;
   const active = runs.find(run => run.status !== 'completed');
   const successful = runs.find(run => run.conclusion === 'success' && run.head_sha === head);
-  // The first integrated build used one Mac after the multi-job workflow timed out.
-  // Its workflow head differs from the verified source checkout, so record that upload explicitly.
-  // https://github.com/JohnKitching/iAPS/actions/runs/51030826531
-  const uploaded = head === '5283c97e298ed19048e86c946f229dc361f60310' &&
-    now - Date.parse('2026-12-22T10:57:11Z') < 60 * 86400000;
+  // The build 28 workflow checked out the reviewed integration separately.
+  // https://github.com/JohnKitching/iAPS/actions/runs/51384716915
+  const uploaded = head === initial &&
+    now - Date.parse('2026-12-23T17:27:22Z') < 60 * 86400000;
   const latest = runs[0];
   const manual = context.eventName === 'workflow_dispatch';
   const force = manual && String(context.payload.inputs?.force) === 'true';

@@ -1,11 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
 const check = require('./check-alpha-update.cjs');
-const first = '5283c97e298ed19048e86c946f229dc361f60310';
-const alpha = 'df068bb0482d4fc7668d7ae8f5d4ae933ae2b18a';
+const first = 'f88f91502ae7a74f7d01fb74be26a054ac6e1f6a';
+const alpha = 'c0b5e9c92594c3f3b1919749411c062bb73c8a7e';
 const newer = '2'.repeat(40);
 const merged = '3'.repeat(40);
-const firstUpload = Date.parse('2026-12-22T10:57:11Z');
+const firstUpload = Date.parse('2026-12-23T17:27:22Z');
 const now = firstUpload + 60 * 86400000;
 const run = (conclusion, age = 0, head_sha = first) => ({
   conclusion, head_sha, status: conclusion ? 'completed' : 'in_progress', updated_at: new Date(now - age*86400000).toISOString()
@@ -32,6 +32,8 @@ async function test({source = alpha, head = first, runs = [], manual = false, fo
 (async()=>{
   await test({},[true,false]);
   await test({time:firstUpload},[false,false]);
+  await test({time:now-1},[false,false]);
+  await assert.rejects(test({time:firstUpload,head:'5283c97e298ed19048e86c946f229dc361f60310',bad:true}), /Unexpected/);
   await test({time:firstUpload,source:newer},[true,true]);
   await test({time:firstUpload,manual:true,force:true},[true,false]);
   await test({runs:[run(null)],manual:true,force:true},[false,false]);
@@ -47,5 +49,5 @@ async function test({source = alpha, head = first, runs = [], manual = false, fo
   await test({head:merged,source:newer,runs:[run('failure',0,merged)]},[false,false]);
   await assert.rejects(test({head:merged,bad:true}), /Unexpected/);
   await assert.rejects(test({source:'bad'}), /Invalid/);
-  console.log('17 alpha build controller checks passed');
+  console.log('19 alpha build controller checks passed');
 })().catch(e=>{ console.error(e); process.exitCode=1; });
