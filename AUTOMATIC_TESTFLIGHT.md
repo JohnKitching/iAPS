@@ -6,7 +6,7 @@ The [initial integration](https://github.com/JohnKitching/iAPS/commit/240846cc0f
 
 If a merge conflicts or upstream history is rewritten, the check fails before pushing or building. Review the Actions log. To approve a new integration, review the combined branch, update both initial commit constants in the check and its tests, and the ancestry check in the workflow. Do not force-push to `alpha-testing`.
 
-The controller skips active builds, retries failures after 24 hours and refreshes successful builds after 60 days. Skipped push jobs do not count as uploads. Run `node .github/scripts/test-alpha.cjs` to test the controller.
+The controller skips active builds and refreshes successful builds after 60 days. When a dispatched alpha-testing build fails or times out before its TestFlight upload, the controller requests another attempt of the failed jobs and their dependants as soon as GitHub reports the failure. It allows three attempts per run, including the original and any manual retries. The scheduled check also catches missed completion events. Quick retries skip cancelled runs, outdated builds and possible uploads. The existing fallback can request a fresh build after 24 hours without success, measured from the last attempt. Skipped push jobs do not count as uploads. Run `node .github/scripts/test-alpha.cjs` to test the controller.
 
 ## One-time setup
 

@@ -7,6 +7,35 @@ const initialAlpha = 'c0b5e9c92594c3f3b1919749411c062bb73c8a7e';
 const branch = 'alpha-testing';
 const isSha = value => /^[0-9a-f]{40}$/.test(value);
 
+// Reuse GitHub's failed-jobs retry, keeping completed jobs and the original SHA.
+// The scheduled check also covers missed completion events. Never send another
+// quick retry if the Apple upload may have started, or the run has moved on.
+async function retryBeforeUpload(github, repo, run, head) {
+  const args = { ...repo, run_id: run.id };
+  const { data } = await github.rest.actions.listJobsForWorkflowRun({
+    ...args, filter: 'latest', per_page: 100
+  });
+  const build = data.jobs.find(job => job.name === 'Build');
+  if (!build || build.run_attempt !== run.run_attempt || build.status !== 'completed') {
+    return 'Cannot confirm the build attempt. Keeping the daily fallback.';
+  }
+  const upload = build.steps?.find(step => step.name === 'Fastlane upload to TestFlight');
+  const neverStarted = build.conclusion === 'skipped' ||
+    (build.runner_id === 0 && !build.steps?.length);
+  if (!neverStarted && upload?.conclusion !== 'skipped') {
+    return 'TestFlight upload may have started. No quick retry.';
+  }
+  const { data: current } = await github.rest.actions.getWorkflowRun(args);
+  const { data: target } = await github.rest.repos.getBranch({ ...repo, branch });
+  if (target.commit.sha !== head || current.head_sha !== head ||
+      current.status !== 'completed' || current.run_attempt !== run.run_attempt ||
+      current.conclusion !== run.conclusion) {
+    return 'Run or branch changed. No retry.';
+  }
+  await github.request('POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs', args);
+  return 'Requested attempt ' + (run.run_attempt + 1) + ' of 3 for run ' + run.id + ' (failed jobs only).';
+}
+
 module.exports = async function checkAlphaUpdate({ github, context, core, now = Date.now() }) {
   const repo = context.repo;
   const { data: upstream } = await github.rest.repos.getBranch({
@@ -41,15 +70,27 @@ module.exports = async function checkAlphaUpdate({ github, context, core, now = 
   const force = manual && String(context.payload.inputs?.force) === 'true';
   const ageDays = run => (now - Date.parse(run.updated_at || run.created_at)) / 86400000;
   const changed = previousAlpha !== sha;
+  const completion = context.eventName === 'workflow_run';
+  const trigger = context.payload.workflow_run;
+  const sameAttempt = !completion || (trigger?.id === latest?.id &&
+    trigger?.run_attempt === latest?.run_attempt && trigger?.event === 'workflow_dispatch' &&
+    trigger?.head_branch === branch);
   let reason;
   let build = false;
   if (active) {
     reason = 'Build ' + active.id + ' is active. Skipping this check.';
   } else if (!changed && !force && (uploaded || (successful && ageDays(successful) < 60))) {
     reason = 'This integration was built successfully within the last 60 days.';
+  } else if (!manual && !changed && sameAttempt && latest?.head_sha === head &&
+             ['failure', 'timed_out'].includes(latest.conclusion) &&
+             [1, 2].includes(latest.run_attempt) && ageDays(latest) < 1) {
+    reason = await retryBeforeUpload(github, repo, latest, head);
+  } else if (completion) {
+    // Completion events must never dispatch a new build or merge a different SHA.
+    reason = 'No further quick retry for this completion.';
   } else if (!changed && !manual && latest?.head_sha === head &&
              latest.conclusion !== 'success' && ageDays(latest) < 1) {
-    reason = 'Automatic retry waits 24 hours after failure or cancellation.';
+    reason = 'Waiting 24 hours before requesting a fresh build.';
   } else {
     build = true;
     reason = changed ? 'Merge the new upstream alpha revision before building.' :
