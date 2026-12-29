@@ -1,28 +1,24 @@
-name: 5. Automatic alpha updates
-run-name: Check upstream iAPS alpha
+name: 5. Automatic alpha updates (Xcode Cloud)
+run-name: Check upstream iAPS alpha and selected PRs
 
 on:
-  workflow_run:
-    workflows: ['4. Build iAPS']
-    branches: [alpha-testing]
-    types: [completed]
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
-      force:
-        description: Build even if this upstream version is already in TestFlight
+      dry_run:
+        description: Check and merge locally without pushing or starting a cloud build
         type: boolean
-        default: false
+        default: true
   push:
     branches: [main]
     paths:
       - .github/workflows/syncUpstreamRepo.yml
-      - .github/scripts/check-alpha-update.cjs
 
+# The controller lives on main; never execute code from a PR with its push token.
 permissions:
   contents: read
-  actions: read
+  pull-requests: read
 
 concurrency:
   group: iaps-alpha-update-controller
@@ -30,133 +26,177 @@ concurrency:
 
 jobs:
   update:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'workflow_dispatch' &&
-       (github.event.workflow_run.conclusion == 'failure' ||
-        github.event.workflow_run.conclusion == 'timed_out'))
-    name: Check, sync and request TestFlight build
+    if: github.repository == 'JohnKitching/iAPS' && github.ref == 'refs/heads/main'
+    name: Check and feed Xcode Cloud
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Check controller branch
-        run: test "$GITHUB_REF" = refs/heads/main
-
-      - name: Check one-time setup
-        id: setup
+      - name: Check setup
         env:
-          TEAMID: ${{ secrets.TEAMID }}
           GH_PAT: ${{ secrets.GH_PAT }}
-          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
-          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
-          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
-          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
           AUTO_BRANCHES: ${{ vars.AUTO_BUILD_BRANCHES }}
-          AUTO_SYNC: ${{ vars.SCHEDULED_SYNC }}
-          NUKE: ${{ vars.FORCE_NUKE_CERTS }}
-          RENEW: ${{ vars.ENABLE_NUKE_CERTS }}
-          SKIP_UPLOAD: ${{ vars.SKIP_TESTFLIGHT_UPLOAD }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "$AUTO_BRANCHES" || "$AUTO_SYNC" == true || "$NUKE" == true || "$RENEW" == true ]]; then
-            echo '::error::Check conflicting automatic push, sync or certificate revocation settings.'
+          if [[ -z "$GH_PAT" ]]; then
+            echo '::error::Missing existing GH_PAT push credential.'
             exit 1
           fi
-          missing=()
-          for key in TEAMID GH_PAT FASTLANE_KEY_ID FASTLANE_ISSUER_ID FASTLANE_KEY MATCH_PASSWORD; do
-            if [ -z "${!key}" ]; then missing+=("$key"); fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo '## Waiting for one-time signing setup' >> "$GITHUB_STEP_SUMMARY"
-            printf 'Missing repository secret: `%s`\n' "${missing[@]}" >> "$GITHUB_STEP_SUMMARY"
-            echo 'See AUTOMATIC_TESTFLIGHT.md. No build was started.' >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$SKIP_UPLOAD" = true ]; then
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo 'TestFlight uploads are disabled by SKIP_TESTFLIGHT_UPLOAD. No automatic build was started.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          if [[ ",$AUTO_BRANCHES," == *,xcode-cloud-alpha-20261229,* ]]; then
+            echo '::error::Remove the Xcode Cloud branch from AUTO_BUILD_BRANCHES to avoid duplicate GitHub builds.'
+            exit 1
           fi
 
-      - name: Checkout automation
-        if: steps.setup.outputs.ready == 'true'
+      - name: Checkout the existing Xcode Cloud integration
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
-          path: automation
-          persist-credentials: false
-
-      - name: Decide whether a build is needed
-        if: steps.setup.outputs.ready == 'true'
-        id: check
-        uses: actions/github-script@v8
-        with:
-          github-token: ${{ secrets.GH_PAT }}
-          script: |
-            const check = require('./automation/.github/scripts/check-alpha-update.cjs');
-            await check({ github, context, core });
-
-      - name: Checkout approved integration
-        if: steps.check.outputs.sync == 'true'
-        uses: actions/checkout@v5
-        with:
-          ref: alpha-testing
-          path: source
-          token: ${{ secrets.GH_PAT }}
+          ref: xcode-cloud-alpha-20261229
           fetch-depth: 0
+          submodules: false
+          token: ${{ secrets.GH_PAT }}
 
-      - name: Merge upstream alpha and stop on any conflict
-        id: merge
-        if: steps.check.outputs.sync == 'true'
-        working-directory: source
-        env:
-          SOURCE_SHA: ${{ steps.check.outputs.sha }}
-          PREVIOUS_ALPHA: ${{ steps.check.outputs.previous_alpha }}
-          EXPECTED_SHA: ${{ steps.check.outputs.previous_sha }}
+      - name: Check approved sources, merge and trigger Xcode Cloud only if changed
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          git merge-base --is-ancestor f88f91502ae7a74f7d01fb74be26a054ac6e1f6a HEAD
-          git merge-base --is-ancestor "$PREVIOUS_ALPHA" HEAD
-          git fetch --no-tags https://github.com/Artificial-Pancreas/iAPS.git "$SOURCE_SHA"
-          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
-          git merge-base --is-ancestor "$PREVIOUS_ALPHA" "$SOURCE_SHA" || {
-            echo '::error::Upstream alpha history changed. Manual review required.'
-            exit 1
-          }
+          target=xcode-cloud-alpha-20261229
+          upstream=https://github.com/Artificial-Pancreas/iAPS.git
+          upstream_repo=Artificial-Pancreas/iAPS
+          verified=ca52eac65a8bfdc22f3d3fc6ee3c8b43e36f6aee
+          lock=ci_scripts/xcode-cloud-sources.lock
+          before=$(git rev-parse HEAD)
+          fail() { echo "::error::$*" >&2; exit 1; }
+
+          # Exact selection already present in the verified 8.4.0 integration.
+          # Update this list only following explicit approval.
+          sources=(alpha 2121 2166 2177 2189 2209 2213)
+          declare -A initial=(
+            [alpha]=97c980ffcc0137a61ebeb27b843a861f16bcb4c0
+            [2121]=104bfca059b2dbe4056253e47fd43f44e54e3af7
+            [2166]=128ddc6ae333d1b08efa25fd864ad99da1ad975c
+            [2177]=22bba961245c3c8805119726c505bf365b4f5b6b
+            [2189]=44298257022b3ec1ff93efb0ff103a06046e5bda
+            [2209]=8d01074528bb058b09d2dcb5448dcd2d63a51e4a
+            [2213]=88f76b4ecd7440b90cb4970237cdf4bc79d927d9
+          )
+          declare -A branches=(
+            [2121]=feature/statistics-rework
+            [2166]=feature/statistics-reports
+            [2177]=feature/oref-in-swift
+            [2189]=feature/boost
+            [2209]=feature/watch-app-chart
+            [2213]=feature/small-glucose-dots
+          )
+          declare -A previous newest
+          git merge-base --is-ancestor "$verified" "$before" ||
+            fail 'The verified integration is no longer in the target history. Review required.'
+
+          # The lock tracks the last incorporated head of each source.
+          # It is data, not executable code. If absent, use the verified baseline.
+          for source in "${sources[@]}"; do
+            previous[$source]=${initial[$source]}
+          done
+          if git cat-file -e "$before:$lock" 2>/dev/null; then
+            declare -A seen
+            while read -r source sha extra; do
+              [[ "$source" =~ ^(alpha|2121|2166|2177|2189|2209|2213)$ && "$sha" =~ ^[0-9a-f]{40}$ && -z "$extra" ]] ||
+                fail 'Invalid source lock; review required.'
+              [[ -z "${seen[$source]:-}" ]] || fail 'Duplicate source lock entry.'
+              previous[$source]=$sha
+              seen[$source]=1
+            done < <(git show "$before:$lock")
+            [[ "${#seen[@]}" == "${#sources[@]}" ]] || fail 'Incomplete source lock.'
+          fi
+
+          # Resolve all inputs first; reject force-pushed/withdrawn PRs rather
+          # than silently dropping or replacing already approved history.
+          for source in "${sources[@]}"; do
+            git merge-base --is-ancestor "${initial[$source]}" "${previous[$source]}" ||
+              fail "Source $source does not descend from its approved baseline."
+            git merge-base --is-ancestor "${previous[$source]}" "$before" ||
+              fail "Previous source $source is not in the current integration."
+            if [[ "$source" == alpha ]]; then
+              remote_ref=refs/heads/alpha
+            else
+              metadata=$(gh api "repos/$upstream_repo/pulls/$source" --jq '[.state, (.merged|tostring), (.head.repo.full_name // ""), .head.ref, .head.sha] | @tsv')
+              IFS=$'\t' read -r state merged repo branch expected <<< "$metadata"
+              [[ "$state" == open || "$merged" == true ]] ||
+                fail "Approved PR #$source was closed without merging. Review required."
+              [[ "$repo" == "$upstream_repo" && "$branch" == "${branches[$source]}" && "$expected" =~ ^[0-9a-f]{40}$ ]] ||
+                fail "Approved PR #$source has an unexpected source."
+              remote_ref=refs/pull/$source/head
+            fi
+            git fetch --no-tags "$upstream" "$remote_ref"
+            sha=$(git rev-parse FETCH_HEAD)
+            if [[ "$source" != alpha && "$sha" != "$expected" ]]; then
+              fail "PR #$source changed during the check. A later run can retry."
+            fi
+            git merge-base --is-ancestor "${previous[$source]}" "$sha" ||
+              fail "Source $source history was rewritten. Review required."
+            newest[$source]=$sha
+          done
+
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git merge --no-ff --no-edit -m "Update alpha-testing from upstream alpha" -m "Upstream-alpha: $SOURCE_SHA" "$SOURCE_SHA" || {
-            echo '::error::Merge failed. The published branch is unchanged and no build will be requested.'
-            git diff --name-only --diff-filter=U
-            exit 1
-          }
-          test "$(git rev-parse HEAD^1)" = "$EXPECTED_SHA"
-          test "$(git rev-parse HEAD^2)" = "$SOURCE_SHA"
-          git push origin HEAD:refs/heads/alpha-testing
-          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Approved Xcode Cloud sources'
+            echo
+            echo '| Source | Last incorporated | Latest |'
+            echo '|---|---|---|'
+            for source in "${sources[@]}"; do
+              printf '| %s | %s | %s |\n' "$source" "${previous[$source]:0:12}" "${newest[$source]:0:12}"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Request the official iAPS TestFlight build
-        if: steps.check.outputs.build == 'true'
-        uses: actions/github-script@v8
-        env:
-          SOURCE_SHA: ${{ steps.check.outputs.sha }}
-          EXPECTED_SHA: ${{ steps.merge.outputs.head || steps.check.outputs.previous_sha }}
-        with:
-          github-token: ${{ secrets.GH_PAT }}
-          script: |
-            const repo = context.repo;
-            const ref = 'alpha-testing';
-            const { data: branch } = await github.rest.repos.getBranch({ ...repo, branch: ref });
-            if (branch.commit.sha !== process.env.EXPECTED_SHA) {
-              throw new Error('Integration branch changed. A later check will retry.');
-            }
-            await github.rest.actions.createWorkflowDispatch({
-              ...repo, workflow_id: 'build_iAPS.yml', ref
-            });
-            await core.summary.addHeading('TestFlight build requested')
-              .addRaw('Upstream alpha ' + process.env.SOURCE_SHA + '\n\nIntegration ' + branch.commit.sha + '\n\n')
-              .addLink('Follow the build', 'https://github.com/JohnKitching/iAPS/actions/workflows/build_iAPS.yml')
-              .write();
+          # Merge only previously approved sources, in dependency order.
+          # If any merge conflicts, nothing is pushed.
+          for source in "${sources[@]}"; do
+            sha=${newest[$source]}
+            if ! git merge-base --is-ancestor "$sha" HEAD; then
+              git merge --no-ff --no-edit -m "Merge approved iAPS source $source ($sha)" "$sha" || {
+                git diff --name-only --diff-filter=U
+                fail "Merge conflict for source $source; no changes were pushed."
+              }
+            fi
+          done
+
+          if [[ "$(git rev-parse HEAD)" == "$before" ]]; then
+            echo 'No new source commits; no Xcode Cloud build requested.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Fail closed on upstream changes to the CI guards, entitlements,
+          # workflow definitions, signing overrides or submodule URLs.
+          if ! git diff --quiet "$before" HEAD -- ci_scripts .github/workflows .github/scripts .gitmodules ConfigOverride.xcconfig ':(glob)**/*.entitlements' ':(glob)**/ConfigOverride.xcconfig'; then
+            fail 'Protected CI/signing configuration changed. Manual review required; no push.'
+          fi
+          # Version changes are allowed; iAPS's signing identity settings are not.
+          if git diff --unified=0 "$before" HEAD -- Config.xcconfig FreeAPS.xcodeproj/project.pbxproj |
+              grep -E '^[+-][^+-].*(DEVELOPER_TEAM|DEVELOPMENT_TEAM|BUNDLE_IDENTIFIER|APP_GROUP_ID|CODE_SIGN|PROVISIONING_PROFILE|ConfigOverride)' > /tmp/iaps-signing-changes; then
+            fail 'Project signing settings changed. Manual review required; no push.'
+          fi
+          for source in "${sources[@]}"; do
+            git merge-base --is-ancestor "${newest[$source]}" HEAD ||
+              fail "Source $source missing after merge."
+          done
+
+          # Only record a new lock when there really is new source to build.
+          for source in "${sources[@]}"; do
+            printf '%s %s\n' "$source" "${newest[$source]}"
+          done > "$lock"
+          git add -- "$lock"
+          git commit -m 'Record source revisions for Xcode Cloud'
+
+          if [[ "$DRY_RUN" == true ]]; then
+            echo 'Dry run: merge and checks succeeded; no push or cloud build.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Never force-push: a concurrent manual update must not be overwritten.
+          current=$(git ls-remote --exit-code origin "refs/heads/$target" | cut -f1)
+          [[ "$current" == "$before" ]] || fail 'Target moved during the check; no push.'
+          git push origin "HEAD:refs/heads/$target"
+          printf '\nPushed %s to %s. Xcode Cloud should now archive this commit.\n' "$(git rev-parse HEAD)" "$target" >> "$GITHUB_STEP_SUMMARY"
