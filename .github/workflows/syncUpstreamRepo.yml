@@ -3,7 +3,7 @@ run-name: Check upstream iAPS alpha and selected PRs
 
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '8,23,38,53 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
